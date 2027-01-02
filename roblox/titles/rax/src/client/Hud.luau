@@ -31,6 +31,7 @@ return function(shared)
 	gui.Parent = player:WaitForChild("PlayerGui")
 
 	local unit, safeX, safeY, view = 2, 16, 12, Vector2.new(1280, 720)
+	local topY = safeY -- where the top left corner starts: under Roblox's own buttons, where there are any
 	local function holder(name, parent)
 		local frame = Instance.new("Frame")
 		frame.Name, frame.BackgroundTransparency, frame.BorderSizePixel, frame.Parent = name, 1, 0, parent or gui
@@ -172,7 +173,7 @@ return function(shared)
 			else now_ = next_ end
 		end
 		table.insert(rows, now_)
-		news.Position = UDim2.fromOffset(safeX, safeY + 13 * unit)
+		news.Position = UDim2.fromOffset(safeX, topY + 13 * unit)
 		for i, text in rows do
 			local line = Instance.new("Frame")
 			line.BackgroundTransparency, line.BorderSizePixel, line.Position, line.Parent = 1, 0, UDim2.fromOffset(0, (i - 1) * (if face then 9 else 11) * unit), news
@@ -229,6 +230,11 @@ return function(shared)
 			layNews()
 			lastPlace, lastClock, lastFilled, beatLit, beatSaid, lastRounds = "", "", nil, nil, nil, nil
 		end
+		-- Roblox's own buttons sit in the top left corner on a computer or a phone (a console has none). The
+		-- place and the news start under them there, and at the margin where the corner is empty.
+		local inset = game:GetService("GuiService").TopbarInset
+		local under = if inset.Height > 0 and inset.Min.X > safeX then math.max(safeY, math.ceil(inset.Max.Y) + 2 * unit) else safeY
+		if under ~= topY then topY, lastPlace = under, "" end
 		tell()
 
 		-- The place, in metres, each axis in its colour.
@@ -243,7 +249,7 @@ return function(shared)
 					if n > 1 then table.insert(spans, { text = ",", color = dim }) end
 					table.insert(spans, { text = value, color = AXES[n] })
 				end
-				place.Position = UDim2.fromOffset(safeX, safeY)
+				place.Position = UDim2.fromOffset(safeX, topY)
 				write(place, spans)
 			end
 		end

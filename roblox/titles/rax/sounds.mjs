@@ -24,6 +24,7 @@ import { ObbySpeakers, coneLevels } from '../../../rax/obby-speakers.mjs';
 //   waveDing*, hitDing*, releaseDing, clockBeep*   rax's other bells (sfx.mjs, water-sfx.mjs)
 //   obby*     the obby's stone and pads (sfx.mjs obby, padStrike, obbyTones): see `obby` below
 //   obbySing*, obbyVowel*, obbyHarm*   the obby's sung words, held vowels and harmony (obby-speakers.mjs): see `obbyVoice` below
+//   flap1 … flap4, flutter, flutterPush, obbyPrize   the butterfly-wing bag (sfx.mjs flap, flutter, obby 'prize'): see `wings` below
 const RATE = 44100, MASTER = 1.8;
 const SCALE = [0, 2, 4, 7, 9];
 const note = (step, root = 392) => root * 2 ** ((SCALE[((step % 5) + 5) % 5] + 12 * Math.floor(step / 5)) / 12);
@@ -264,6 +265,39 @@ export function obbyVoice() {
   return sung;
 }
 export const obbySing = () => obbyVoice().sounds;
+
+// 🦋 The butterfly-wing bag (rax/wings.mjs; client/Wings.luau plays them).
+//   flap1 … flap4   a flap of the wings: a soft whoosh down through the air and a low push under it, each flap
+//                   of a run a little lower and softer, the fourth and fifth alike (sfx.mjs:2462 flap)
+//   flutter, flutterPush   fluttering: soft noise through a band at 900 Hz (Q 1.2), its loudness beaten at 17 Hz
+//                   by 0.009 (sfx.mjs:2468 flutter). rax's level under the beat goes from 0.012 to 0.032 with the
+//                   flutter's push; these are the two ends, each a loop of nine whole beats, and the title fades
+//                   from the one to the other
+//   obbyPrize       the stone spitting the bag: a puff opening upward and two sines climbing (sfx.mjs:3079 obby 'prize')
+export function wings() {
+  const out = {};
+  for (let k = 0; k < 4; k++) {
+    const flap = out['flap' + (k + 1)] = blank(0.23);
+    noise(flap, 0.22, { volume: 0.026 - k * 0.004, from: 1500 - k * 150, to: 260, seed: 173 + k });
+    voice(flap, 150 - k * 12, 0.16, { type: 'sine', slide: 0.6, volume: 0.022 - k * 0.003 });
+  }
+  for (const [name, level, seed] of [['flutter', 0.012, 179], ['flutterPush', 0.032, 181]]) {
+    const n = Math.round(9 / 17 * RATE), loop = out[name] = new Float32Array(n), next = white(seed), raw = Float32Array.from({ length: n }, next);
+    const w = 2 * Math.PI * 900 / RATE, alpha = Math.sin(w) / (2 * 1.2), a0 = 1 + alpha, a1 = -2 * Math.cos(w) / a0, a2 = (1 - alpha) / a0, b0 = alpha / a0;
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    // (Twice round the noise: the first turn only fills the filter, so the loop's end runs into its start.)
+    for (let i = 0; i < 2 * n; i++) {
+      const x = raw[i % n], y = b0 * x - b0 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = x; y2 = y1; y1 = y;
+      if (i >= n) loop[i - n] = y * (level + 0.009 * Math.sin(2 * Math.PI * 17 * (i - n) / RATE)) * MASTER;
+    }
+  }
+  const prize = out.obbyPrize = blank(0.53);
+  noise(prize, 0.12, { volume: 0.084, from: 480, to: 3100, seed: 191 });
+  voice(prize, 215, 0.21, { type: 'sine', volume: 0.15, slide: 3.64, sweep: 0.105 });
+  voice(prize, 1046, 0.44, { type: 'sine', volume: 0.066, slide: 1.5, sweep: 0.15, at: 0.085 });
+  return out;
+}
 
 export function sounds() {
   const shot = blank(0.2);
@@ -623,7 +657,7 @@ export function sounds() {
   voice(ringOpen, note(0), 0.08, { volume: 0.03 });
   voice(ringOpen, note(2), 0.12, { volume: 0.03, at: 0.05 });
   voice(ringBack, note(3), 0.08, { volume: 0.025, slide: 0.7 });
-  return { jump, doubleJump, ...lands, crouchDown, crouchUp, ...feet, eyeClick, focusTone, ...locks, ringOpen, ringBack, ...water, drainBell, foghorn, waveBed, drainBed, killDing, safetyClick, toss, blast, spray, canRattle, shot, ...ricochets, pickup, ...stones, ...bells, wheel, bearing, deck, ...(park ? { park } : {}), scuff, clack, pop, ...mats, ...heads, flatline, ringWarn, ...obby(), ...obbySing(), ...scream(), ...piano() };
+  return { ...wings(), jump, doubleJump, ...lands, crouchDown, crouchUp, ...feet, eyeClick, focusTone, ...locks, ringOpen, ringBack, ...water, drainBell, foghorn, waveBed, drainBed, killDing, safetyClick, toss, blast, spray, canRattle, shot, ...ricochets, pickup, ...stones, ...bells, wheel, bearing, deck, ...(park ? { park } : {}), scuff, clack, pop, ...mats, ...heads, flatline, ringWarn, ...obby(), ...obbySing(), ...scream(), ...piano() };
 }
 
 // → a 16-bit mono WAV, its loudest sample at 0.89 of full. (A title sets each sound's own volume.)

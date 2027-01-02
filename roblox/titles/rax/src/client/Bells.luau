@@ -340,7 +340,8 @@ return function(shared)
 
 	-- 🔔 The strikes. A hand's are kept, to be eased when the bell is rung again and when there are too many (sfx.mjs strike).
 	local struck, STRUCK = {}, 10
-	local function ring(b, note, hard, hand)
+	local Notes = require(script.Parent:WaitForChild("Notes"))
+	local function ring(b, note, hard, hand, wait) -- (`wait`: seconds from now it begins at, for another's hand)
 		local reach = math.sin(b.sail) * LIP * b.size
 		local at = spot(b.x + b.dx * reach, b.y - math.cos(b.sail) * LIP * b.size, b.z + b.dz * reach)
 		if not hand then
@@ -371,7 +372,7 @@ return function(shared)
 		local name = (if octave > 0 then "High" elseif octave < 0 then "Low" else "") .. b.step
 		local level = 0.02 + 0.06 * hard ^ 1.5
 		-- (On the players' own lane, full to 5 m: sfx.mjs:1161.)
-		local how = { at = at, ref = 5, lane = "instrument", life = 2.6, volume = LOUD * level * PEAK_HAND }
+		local how = { at = at, ref = 5, lane = "instrument", life = 2.6, volume = LOUD * level * PEAK_HAND, wait = wait }
 		local pair = Audio.play("bellHand" .. name, how)
 		how.volume = LOUD * level * (0.24 + 0.14 * hard)
 		local rim = Audio.play("bellRim" .. name, how)
@@ -465,6 +466,25 @@ return function(shared)
 		grip.oct = if pitch > GRIP.high then 1 elseif pitch < -GRIP.high then -1 else 0
 	end
 
+	-- 🎼 A strike of the swing. The wind's is each screen's own. This player's own hand's is heard at once and
+	-- told to the room; another hand's is heard from that hand's own word of it, in its place in time
+	-- (shared/Notes.luau), and this screen's swing of that bell is only seen. rax hears it from the hand it
+	-- draws, on an even timeline (rax/client.mjs:11726). With no word passed it is heard from the swing, as before.
+	local function swung(b, note, hard, hand)
+		if not hand then return ring(b, note, hard, false) end
+		local n = table.find(bells, b) - 1
+		if grip and grip.got and grip.n == n then
+			ring(b, note, hard, true)
+			Notes.send("bell", n, math.round((note - b.step) / 5), hard)
+		elseif not Notes.live() then
+			ring(b, note, hard, true)
+		end
+	end
+	Notes.on("bell", function(_, wait, n, oct, hard)
+		local b = bells[n + 1]
+		if b then ring(b, b.step + 5 * oct, hard, true, wait) end
+	end, true)
+
 	Run.Heartbeat:Connect(function(dt)
 		local now = os.clock()
 		if grip then
@@ -504,7 +524,7 @@ return function(shared)
 		end
 		if grip and grip.got then held[grip.n] = grip end
 		local seconds = workspace:GetServerTimeNow()
-		step(seconds, held, ring, workspace:GetAttribute("TideShift") or 0)
+		step(seconds, held, swung, workspace:GetAttribute("TideShift") or 0)
 		ease(dt)
 		local eye = workspace.CurrentCamera and workspace.CurrentCamera.CFrame.Position
 		for _, b in bells do

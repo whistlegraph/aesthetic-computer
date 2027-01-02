@@ -1,8 +1,10 @@
 -- 🧃 rax's things that lie about (rax/armory.mjs sprayCan, match.mjs washAshore, bike.mjs steppedOn):
 -- the spray can and the skateboard. Neither is a control. Each lies in the room, and a body comes to it.
 --
---   a spray can    three wash up on the walkway with each spray wave (every 398 s), at rax's rimDrop
---                  places: two colours and a pattern can between them. Walk over one with empty hands
+--   a spray can    three wash up on the walkway with each spray wave, at rax's rimDrop places: two colours
+--                  and a pattern can between them. The wave is the sea clock's own (shared/Tide.luau): every
+--                  other one, 10 s into it, as rax leaves them (shared/Bank.luau sprays, drop; match.mjs:687,
+--                  :3346), so the cans lie where the same wave leaves them in rax. Walk over one with empty hands
 --                  (within 1.1 m) and it is in the hand. X drops it. A dead hand lets it go.
 --   its paint      the holder's screen says where the spray meets the marble, and how hard the trigger
 --                  is pulled. The room checks the reach (10 m from the eye), joins the samples into
@@ -99,13 +101,16 @@ end
 
 function Things.new(shared, arms)
 	local Paint, Stones, Type = require(shared:WaitForChild("Paint")), require(shared:WaitForChild("Stones")), require(shared:WaitForChild("Type"))
+	local Bank, Tide = require(shared:WaitForChild("Bank")), require(shared:WaitForChild("Tide"))
+	-- The wave whose cans are on the walk now, by the sea clock every screen and rax share.
+	local function sprays() return Bank.sprays(workspace:GetServerTimeNow() - Tide.EPOCH + (workspace:GetAttribute("TideShift") or 0)) end
 	local event = Instance.new("RemoteEvent")
 	event.Name, event.Parent = "Spray", shared
 	local weak = { __mode = "k" }
 	local self = setmetatable({
 		Paint = Paint, Stones = Stones, Type = Type, event = event, arms = arms,
 		cans = {}, boards = {}, holds = setmetatable({}, weak), let = setmetatable({}, weak), tips = setmetatable({}, weak),
-		riding = setmetatable({}, weak), strokes = {}, cycle = 1, waveAt = os.clock(), note = function() end,
+		riding = setmetatable({}, weak), strokes = {}, cycle = sprays(), sprays = sprays, Bank = Bank, note = function() end,
 	}, Things)
 	-- The gun's hands and these are the same hands.
 	arms.busy = function(player) return self.holds[player] ~= nil end
@@ -195,10 +200,9 @@ function Things:wash()
 	local cycle = self.cycle
 	for lane, color in self.Paint.wave(cycle) do
 		if not held[color] then
-			local slot = (lane - 1) * 3
-			local a = slot * math.pi / 5 + 0.18 * math.sin(cycle * 2.4 + slot * 4)
-			local radius = 14 + 1 + 0.35 * math.cos(cycle + slot * 3)
-			self:layCan(color, ground(Vector3.new(math.sin(a) * radius, self.Stones.height(14) + 0.5, math.cos(a) * radius) * METRE), "spray-wave-" .. cycle .. "-" .. lane)
+			-- (rax's place for it, and rax's z is this room's -Z.)
+			local x, z = self.Bank.drop(cycle, (lane - 1) * 3)
+			self:layCan(color, ground(Vector3.new(x, self.Stones.height(14) + 0.5, -z) * METRE), "spray-wave-" .. cycle .. "-" .. lane)
 		end
 	end
 	self.note("wave " .. cycle)
@@ -287,8 +291,9 @@ end
 
 function Things:step()
 	local now = os.clock()
-	if now - self.waveAt > 398 then
-		self.waveAt, self.cycle = now, self.cycle + 2
+	local wave = self.sprays()
+	if wave ~= self.cycle then
+		self.cycle = wave
 		self:wash()
 	end
 	for _, player in Players:GetPlayers() do

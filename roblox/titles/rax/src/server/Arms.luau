@@ -74,7 +74,7 @@ function Arms.new(shared)
 	shot.Name, shot.Parent = "Shot", shared
 	local weak = { __mode = "k" }
 	local self = setmetatable({ shot = shot, on = false, last = setmetatable({}, weak), rounds = setmetatable({}, weak), has = setmetatable({}, weak), let = setmetatable({}, weak), items = {}, flying = {}, run = setmetatable({}, weak), handed = setmetatable({}, weak), shared = shared, thrown = {}, clicked = setmetatable({}, weak) }, Arms)
-	shot.OnServerEvent:Connect(function(player, to, muzzle, fresh, sighted) self:fire(player, to, muzzle, fresh, sighted) end)
+	shot.OnServerEvent:Connect(function(player, to, muzzle, fresh, sighted, stamp) self:fire(player, to, muzzle, fresh, sighted, stamp) end)
 	-- X: drop what is held, or with empty hands take the nearest thing on the floor.
 	local use = Instance.new("RemoteEvent")
 	use.Name, use.Parent = "Use", shared
@@ -87,6 +87,7 @@ end
 -- The gun is theirs from now on: in the hand at once, and again after each death.
 -- rounds: what is left in a gun taken from the floor. One given is full.
 function Arms:hand(player, rounds)
+	if player:GetAttribute("Camera") then return end -- (🎥 the room's camera has no hands: shared/Cameras.luau)
 	local gear = player:FindFirstChild("StarterGear")
 	if not gear then return end
 	if rounds or not self.has[player] then
@@ -268,7 +269,8 @@ function Arms:burst(t, hit)
 end
 
 -- fresh: the trigger was pulled for this, not held from the round before. sighted: the eye's line met something.
-function Arms:fire(player, to, muzzle, fresh, sighted)
+-- stamp: when the trigger was pulled, by the room's clock as that screen reads it (shared/Notes.luau).
+function Arms:fire(player, to, muzzle, fresh, sighted, stamp)
 	local body = player.Character
 	local held, head = body and body:FindFirstChild(Arms.NAME), body and body:FindFirstChild("Head")
 	if not held or not head or typeof(to) ~= "Vector3" or to ~= to then return end
@@ -289,8 +291,15 @@ function Arms:fire(player, to, muzzle, fresh, sighted)
 		end
 		return
 	end
-	if last and now - last < Feel.EVERY then return end
-	self.last[player] = now
+	-- 🎼 Rounds are spaced by when they were fired, not by when word of them came: a held trigger's rounds are
+	-- even on its own screen and come unevenly, and one that came early was refused, a hole in the run for all.
+	-- A stamp is believed for a tenth of a second back at the most, and a fiftieth of the wait is let go, for
+	-- a screen's reading of the room's clock runs a little off its own (Workspace:GetServerTimeNow, to 0.6%).
+	local Notes = require(self.shared.Notes)
+	local room = workspace:GetServerTimeNow()
+	local fired = now - Notes.age(stamp, room)
+	if last and fired - last < Feel.EVERY * 0.98 then return end
+	self.last[player] = fired
 	rounds -= 1
 	self.rounds[player] = rounds
 	player:SetAttribute("Rounds", rounds)
@@ -315,7 +324,8 @@ function Arms:fire(player, to, muzzle, fresh, sighted)
 	local run = self.run[player]
 	run = if run and now - run.at < 0.4 then { n = run.n + 1, at = now } else { n = 0, at = now }
 	self.run[player] = run
-	self.shot:FireAllClients("shot", from, player, run.n, way.Unit, id)
+	-- (And with its stamp, for the others to hear the report in its place in time: client/Gun.luau.)
+	self.shot:FireAllClients("shot", from, player, run.n, way.Unit, id, Notes.stamp(stamp, room) or room)
 	while #self.flying > 36 do self.shot:FireAllClients("gone", table.remove(self.flying, 1).id) end
 end
 

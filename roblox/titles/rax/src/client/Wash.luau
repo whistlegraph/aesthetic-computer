@@ -13,7 +13,11 @@ local Wash = {
 	STEP = -math.pi * (3 - math.sqrt(5)), -- bowl-ship.mjs:36 bearingStep: each wave's bearing from the last
 }
 
-function Wash.angle(cycle) return cycle * Wash.STEP end
+-- A wave's bearing on this room's axes. rax's wave comes from (sin a, cos a) on its own x and z (bowl-ship.mjs:27
+-- incoming, :228), and its z is this room's -Z: so here the bearing is the half turn less rax's, and a place's way
+-- `along` it, X sin + Z cos, is the same metres as in rax. (It was rax's own bearing on this room's axes, and every
+-- wave came in from across the bowl's x axis from where rax has it.)
+function Wash.angle(cycle) return math.pi - cycle * Wash.STEP end
 -- The marble under a place (as client/Sea.luau has it: the bank, the coping and the walk).
 function Wash.bed(r) return if r < Wash.INNER then Stones.height(math.min(r, 13.6)) else Wash.WALK_Y end
 

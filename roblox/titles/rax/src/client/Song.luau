@@ -2,7 +2,11 @@
 -- higher the farther up the marble it lies. A foot that comes on to a stone strikes it, and it
 -- glows, bright while the foot is on it and fading for 3.2 seconds after.
 --
--- Each screen hears and lights the stones from the bodies it sees, so nothing is sent.
+-- Each screen lights the stones from the bodies it sees, and hears its own player's feet from them, at once.
+-- Another's strike is heard from its striker's own word of it, in its place in time (shared/Notes.luau):
+-- rax hears it from the body it draws, on a timeline that is even (rax/client.mjs:11726, presentation.mjs:84),
+-- and Roblox's timeline for another's body is not a script's to read. With no word passed, it is heard from
+-- the body seen, as before.
 -- A room cannot make a tone, so each of the 24 notes is a sample of its own (sounds.mjs stone0 … stone23),
 -- played as it is: none is bent, and each dies away in its own time.
 --
@@ -29,7 +33,8 @@ return function(shared)
 	local me = Players.LocalPlayer
 	local ringing, fading = {}, {} -- (`ringing`: oldest first)
 
-	local function ring(cell, strength, mine)
+	local Notes = require(script.Parent:WaitForChild("Notes"))
+	local function ring(cell, strength, mine, wait) -- (`wait`: seconds from now it begins at, for another's)
 		local name, now = "stone" .. cell.step, os.clock()
 		if not heard[name] then return end
 		for i = #ringing, 1, -1 do
@@ -53,12 +58,16 @@ return function(shared)
 		local level = (0.012 + 0.019 * math.clamp(strength, 0, 1)) * (1 - 0.45 * high) * (if mine then 1 else 0.78)
 		-- (Through rax's mixer, client/Audio.luau: a stone is in the instruments' lane, full to 4 m. rax/sfx.mjs:1182, 1192)
 		local s = require(script.Parent:WaitForChild("Audio")).play(name, {
-			at = Vector3.new(cell.x, cell.y, cell.z) * METRE, ref = 4, lane = "instrument", life = 2.1,
+			at = Vector3.new(cell.x, cell.y, cell.z) * METRE, ref = 4, lane = "instrument", life = 2.1, wait = wait,
 			volume = LOUD * level * PEAK[cell.step + 1],
 		})
 		if s then table.insert(ringing, { s = s, mine = mine, ends = now + 1.95 - 0.65 * high }) end
 	end
 
+	Notes.on("stone", function(_, wait, id, hard)
+		local cell = made.cells[id]
+		if cell then ring(cell, hard, false, wait) end
+	end, true)
 	local feet, lit, since = setmetatable({}, { __mode = "k" }), {}, 0
 	Run.Heartbeat:Connect(function(dt)
 		local now = os.clock()
@@ -87,12 +96,19 @@ return function(shared)
 				and math.sqrt((at.X - prev.x) ^ 2 + (at.Z - prev.z) ^ 2) < 4 then
 				local v = root.AssemblyLinearVelocity
 				on.struck = now
-				ring(on, if prev.air then 1 else 0.54 + 0.24 * math.min(1, math.sqrt(v.X * v.X + v.Z * v.Z) * 0.3 / 7), player == me)
+				local hard = if prev.air then 1 else 0.54 + 0.24 * math.min(1, math.sqrt(v.X * v.X + v.Z * v.Z) * 0.3 / 7)
+				if player == me then
+					ring(on, hard, true)
+					Notes.send("stone", on.id, hard)
+				elseif not Notes.live() then
+					ring(on, hard, false)
+				end
 			end
 			prev = prev or {}
 			prev.cell, prev.x, prev.z, prev.at, prev.air = on, at.X, at.Z, now, aloft or (on == nil and human.PlatformStand and r < 14)
 			feet[body] = prev
-			if on then
+			-- (A stone that starts a thing has its note and no glow: rax lays no flagstone there to light, flagstones.mjs:197.)
+			if on and not on.socket then
 				on.held, on.lit = true, now
 				lit[on.id] = on
 			end

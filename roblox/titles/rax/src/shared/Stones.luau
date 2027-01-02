@@ -9,10 +9,18 @@
 -- The bowl's own numbers are rax's, from shared/Shapes.luau (shapes.mjs writes it). The stone's size, its
 -- minerals, its arris and its grout are inside rax's flagstones() and are copied here by hand.
 --
+-- The stones that start a thing are rax's sockets (shared/Places.luau, which places.mjs writes; view.mjs:1388):
+-- no seed lies within a socket's spacing of it, and the socket is a seed of its own (flagstones.mjs:145, :150).
+-- rax draws no flagstone there but the plug in its recess. Here the cell is drawn as the plain stone round a
+-- plug, grey to a dark joint, and the plug itself is the room's part on it (server/Scheme.luau, server/Obby.luau).
+-- The stones are made in rax's own order, a twenty-fourth of a turn at a time and outward (flagstones.mjs:166),
+-- which is the order their notes are given in, so a stone's note is rax's (tests/places.luau holds both to it).
+--
 -- Pure numbers, in rax's metres with the court at 0: → { points = {x, y, z ...}, colors = {r, g, b ...},
 -- faces = {a, b, c ...} }, a colour to a point, indexes from 1.
 local Stones = {}
-local Shapes = require(script.Parent.Shapes)
+local Shapes = if script then require(script.Parent.Shapes) else require("./Shapes")
+local Places = if script then require(script.Parent.Places) else require("./Places")
 local SIZE, HALF, SIDES = 1.3, Shapes.bowl.half, Shapes.bowl.sides
 local COURT, LIP, LIP_HIGH = Shapes.bowl.court, Shapes.bowl.lip, Shapes.bowl.high
 local PALETTE = { 0x9b887b, 0x848d91, 0x948b9b, 0x879281, 0xa49986, 0x8e8881 }
@@ -71,13 +79,38 @@ function Stones.build()
 		return math.sin(a) * r, Stones.height(r), -math.cos(a) * r, r, d
 	end
 
-	local n, seeds = math.ceil(most / SIZE) + 2, {}
+	-- (`seeds`: a seed by its place in the grid, which its neighbours find it by. `order`: the seeds as they are made.)
+	local n, seeds, order = math.ceil(most / SIZE) + 2, {}, {}
+	local sockets = Places.stones
 	for i = -n, n do
 		for k = -n, n do
 			local u, v = (i + 0.15 + 0.7 * hash(i, k, 1)) * SIZE, (k + 0.15 + 0.7 * hash(i, k, 2)) * SIZE
-			if math.sqrt(u * u + v * v) <= most + 1.95 then seeds[i * 100 + k] = { u, v } end
+			local kept = math.sqrt(u * u + v * v) <= most + 1.95
+			for _, socket in sockets do
+				if math.sqrt((u - socket.u) ^ 2 + (v - socket.v) ^ 2) < socket.spacing then kept = false end
+			end
+			if kept then
+				local seed = { u, v, i = i, k = k, at = #order + 1 }
+				table.insert(order, seed)
+				seeds[i * 100 + k] = seed
+			end
 		end
 	end
+	-- (A socket takes its square of the grid, whoever had it: flagstones.mjs:151.)
+	for _, socket in sockets do
+		local seed = { socket.u, socket.v, i = math.floor(socket.u / SIZE), k = math.floor(socket.v / SIZE), at = #order + 1, socket = socket }
+		table.insert(order, seed)
+		seeds[seed.i * 100 + seed.k] = seed
+	end
+	-- (flagstones.mjs:166: by the twenty-fourth of a turn a seed is in, and then outward. As made, where two are the same.)
+	for _, seed in order do
+		seed.sector, seed.far = math.floor(math.atan2(seed[1], seed[2]) * 12 / math.pi), seed[1] * seed[1] + seed[2] * seed[2]
+	end
+	table.sort(order, function(a, b)
+		if a.sector ~= b.sector then return a.sector < b.sector end
+		if a.far ~= b.far then return a.far < b.far end
+		return a.at < b.at
+	end)
 	-- Keep the part of a polygon on the near side of a line through `m` with normal `(nx, ny)`.
 	local function clip(poly, mx, my, nx, ny)
 		local out = {}
@@ -120,16 +153,22 @@ function Stones.build()
 		return put(x * k, LIP_HIGH + dipA + (dipB - dipA) * t, z * k, LIP, { mix(2, colors), mix(1, colors), mix(0, colors) }, reach[a] + (reach[b] - reach[a]) * t)
 	end
 	local count = 0
-	for i = -n, n do
-		for k = -n, n do
-			local seed = seeds[i * 100 + k]
-			if not seed then continue end
+	-- (rax's song measures a stone's way up the marble to the roof's edge: stone-song.mjs:11.)
+	local songEdge = run(HALF)
+	do
+		for _, seed in order do
+			local i, k = seed.i, seed.k
 			local R = 2.2 * SIZE
 			local poly = { { seed[1] - R, seed[2] - R }, { seed[1] + R, seed[2] - R }, { seed[1] + R, seed[2] + R }, { seed[1] - R, seed[2] + R } }
-			for di = -2, 2 do
-				for dk = -2, 2 do
-					local other = (di ~= 0 or dk ~= 0) and seeds[(i + di) * 100 + k + dk]
-					if other and #poly >= 3 then
+			-- (Near a socket the seeds are not a square apart, and a stone looks further for its neighbours: flagstones.mjs:174.)
+			local range = 2
+			for _, socket in sockets do
+				if math.sqrt((seed[1] - socket.u) ^ 2 + (seed[2] - socket.v) ^ 2) < 6 then range = 4 end
+			end
+			for di = -range, range do
+				for dk = -range, range do
+					local other = seeds[(i + di) * 100 + k + dk]
+					if other and other ~= seed and #poly >= 3 then
 						poly = clip(poly, (seed[1] + other[1]) / 2, (seed[2] + other[2]) / 2, other[1] - seed[1], other[2] - seed[2])
 					end
 				end
@@ -154,15 +193,18 @@ function Stones.build()
 			local function shade(by)
 				return { math.min(255, (mineral // 65536) * f * by * warm) / 255, math.min(255, (mineral // 256 % 256) * f * by) / 255, math.min(255, (mineral % 256) * f * by) / 255 }
 			end
+			local function plain(ink) return { (ink // 65536) / 255, (ink // 256 % 256) / 255, (ink % 256) / 255 } end
 			local middle, face, joint = shade(1.025), shade(1), shade(0.72)
+			-- (A socket's stone: the plain stone round a plug, to its dark joint. stone-plug.mjs:12, :74.)
+			if seed.socket then middle, face, joint = plain(Places.inks.plainMiddle), plain(Places.inks.plain), plain(Places.inks.grout) end
 			-- Its note (rax/stone-song.mjs): higher the farther up the marble it lies, wandering with the
 			-- bearing, and never the note of a stone it shares a corner with. 0 to 23, up a five-note scale.
 			local near, joints = {}, {}
 			for j, p in poly do
-				joints[j] = `{math.round(p[1] * 1000)}:{math.round(p[2] * 1000)}`
+				joints[j] = math.round(p[1] * 1e5) * 1e7 + math.round(p[2] * 1e5) -- (stone-song.mjs:76)
 				for _, note in corners[joints[j]] or {} do near[note] = true end
 			end
-			local bearing, far = math.atan2(cu, cv), (math.sqrt(cu * cu + cv * cv) - HOLE) / (most - HOLE)
+			local bearing, far = math.atan2(cu, cv), (math.sqrt(cu * cu + cv * cv) - HOLE) / (songEdge - HOLE)
 			local tune = 1 + 21 * far + 1.35 * math.sin(5 * bearing) + 0.78 * math.sin(11 * bearing + 6 * far)
 			local note, cost = 0, math.huge
 			for n = 0, 23 do
@@ -174,12 +216,19 @@ function Stones.build()
 				table.insert(corners[joint], note)
 			end
 			local gx, gy, gz = place(cu, cv)
-			local cell = { id = #cells + 1, x = gx, y = gy, z = gz, step = note, border = {}, first = #points // 3 + 1, count = 0 }
+			local cell = { id = #cells + 1, x = gx, y = gy, z = gz, step = note, border = {}, first = #points // 3 + 1, count = 0, socket = seed.socket }
+			-- (A stone on the bank has the middle of each edge in its outline too, as it is drawn: stone-song.mjs:74.)
+			local curved = rOf(math.min(math.sqrt(cu * cu + cv * cv), most)) > COURT - SIZE
 			local lowX, highX, lowZ, highZ = math.huge, -math.huge, math.huge, -math.huge
-			for j, p in poly do
-				local x, _, z = place(p[1], p[2])
-				cell.border[j] = { x, z }
+			local function edge(u, v)
+				local x, _, z = place(u, v)
+				table.insert(cell.border, { x, z })
 				lowX, highX, lowZ, highZ = math.min(lowX, x), math.max(highX, x), math.min(lowZ, z), math.max(highZ, z)
+			end
+			for j, p in poly do
+				local q = poly[j % #poly + 1]
+				edge(p[1], p[2])
+				if curved then edge((p[1] + q[1]) / 2, (p[2] + q[2]) / 2) end
 			end
 			for bx = math.floor(lowX), math.floor(highX) do
 				for bz = math.floor(lowZ), math.floor(highZ) do

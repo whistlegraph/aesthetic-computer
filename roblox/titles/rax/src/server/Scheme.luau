@@ -3,7 +3,7 @@
 -- and goes back to practice when it is won, lost, or nobody is left.
 --
 --   flying-heads   rax's Flying Heads (match.mjs #pressHeads, the head step; heads-round.mjs): the
---                  Red Head stone at bearing π/4 spins three reels, and the three heads they name
+--                  Red Head stone at bearing π/4 (shared/Places.luau, rax's own place for it) spins three reels, and the three heads they name
 --                  come from the sky, 0.9 s apart, 3 s after the press. A head makes for the nearest
 --                  eye by its kind's law (enemies.mjs), and bites: it stops, warns, and a moment
 --                  later the body is dead. One round ends a red head, a gnat or a kite and flies on;
@@ -16,19 +16,24 @@
 -- What every screen reads is on workspace.Bowl: Scheme, SchemeAt (the server's clock at the press),
 -- Reels ("head,gnat,kite"), Left, Result ("won" or "lost", for 3 s). Lengths here are rax's metres.
 --
+-- 🪨 Every other stone rax has on the bank is laid too, where rax has it, grey and dead, as rax draws a stone
+-- that cannot be pressed (stone-plug.mjs:82): Raxball, the saber duel, Rocket Fight, Freaky Flower, Sad Campfire,
+-- the Jungle door, the drawing stone and the three doors to the zombie fields. Nothing answers a press at one.
+--
 -- Not here: the jaw that works and the eyes that flicker, the rainbow trail and the arrival ring, a
 -- head's hum, going round a wall (there are none on the bowl), the court's lights, the arrows, and
 -- the trampoline put away for the round. A head is kept over the bowl's marble, which rax leaves it
 -- to fly through.
 local Players, Run = game:GetService("Players"), game:GetService("RunService")
 local Stones = require(game.ReplicatedStorage:WaitForChild("Rax").Stones)
+local Places, Bank = require(game.ReplicatedStorage.Rax.Places), require(game.ReplicatedStorage.Rax.Bank) -- (rax's own places: places.mjs)
 local Scheme = {}
 Scheme.__index = Scheme
 
-local M, HZ, LEAD, HALF = 1 / 0.3, 60, 3, 14
+local M, HZ, LEAD, HALF = 1 / 0.3, 60, Places.lead, 14
 local HEAD = { r = 0.42, speed = 3.2, fastest = 7, gap = 0.9, hp = 3, knock = 4, spring = 0.6 }
 local FACES = { "head", "gnat", "kite", "head", "bell", "anvil" }
-local STONE = { x = 13.16 * math.sin(math.pi / 4), z = 13.16 * math.cos(math.pi / 4), reach = 3.2, facing = 0.34 }
+local STONE = Bank.stone("flying-heads") -- (rax's metres and rax's axes: its z is this room's -Z)
 Scheme.LIST = { practice = "Sampler", ["flying-heads"] = "Flying Heads", obby = "Obby" }
 
 -- A kind's drawing: boxes and balls in metres, x right, y up, z ahead, as rax gives them.
@@ -113,25 +118,39 @@ function Scheme.new(shared, arms)
 	bowl:SetAttribute("Scheme", "practice")
 	self.obby = require(script.Parent.Obby).new(shared, bowl) -- (🦋 its stone, and its run when it is on)
 
+	-- A stone's plug in the bank, where rax has the stone (bank-stone.mjs:9 bankButton), lying on the bank's slope.
+	-- → the plug, its middle, the bank's normal there, and the way out from the bowl's middle
+	local function lay(stone, name, color)
+		local r = math.sqrt(stone.x * stone.x + stone.z * stone.z)
+		local rise = (Stones.height(r + 0.01) - Stones.height(r - 0.01)) / 0.02
+		local out = Vector3.new(stone.x, 0, -stone.z).Unit
+		local normal = (Vector3.yAxis - out * rise).Unit
+		local top = Vector3.new(stone.x, stone.y, -stone.z) * M
+		local plug = Instance.new("Part")
+		plug.Name, plug.Shape, plug.Size, plug.Color, plug.Material = name, Enum.PartType.Cylinder, Vector3.new(0.08, 2 * stone.radius, 2 * stone.radius) * M, color, Enum.Material.SmoothPlastic
+		plug.Anchored, plug.CanCollide = true, false
+		plug.CFrame = CFrame.fromMatrix(top, normal, normal:Cross(out).Unit)
+		plug.Parent = bowl
+		return plug, top, normal, out
+	end
 	-- The Red Head stone: a plug in the bank with the head on it, and by it the hatch a gun comes out of.
-	local y = Stones.height(13.16)
-	local rise = (Stones.height(13.17) - Stones.height(13.15)) / 0.02
-	local out = Vector3.new(STONE.x, 0, STONE.z).Unit
-	local normal = (Vector3.yAxis - out * rise).Unit
-	local top = Vector3.new(STONE.x, y, STONE.z) * M
-	local plug = Instance.new("Part")
-	plug.Name, plug.Shape, plug.Size, plug.Color, plug.Material = "RedHeadStone", Enum.PartType.Cylinder, Vector3.new(0.08, 0.9, 0.9) * M, Color3.fromHex("e63239"), Enum.Material.SmoothPlastic
-	plug.Anchored, plug.CanCollide = true, false
-	plug.CFrame = CFrame.fromMatrix(top, normal, normal:Cross(out).Unit)
-	plug.Parent = bowl
+	local plug, top, normal, out = lay(STONE, "RedHeadStone", Color3.fromHex("e63239"))
 	local mark = Instance.new("Part")
 	mark.Size, mark.Transparency, mark.Anchored, mark.CanCollide, mark.CanQuery = Vector3.one, 1, true, false, false
 	mark.CFrame = CFrame.lookAt(top + normal * 0.25 * M, top + normal * 0.25 * M - out, normal)
 	mark.Parent = plug
 	draw("head", mark, plug, 1)
-	STONE.y = y
-	local inward = 1 - 1.08 / 13.16 -- (heads-round.mjs hatchPoint)
-	self.hatch = CFrame.new(Vector3.new(STONE.x * inward, Stones.height(13.16 * inward) + 0.9, STONE.z * inward) * M) * CFrame.Angles(0, math.atan2(-out.X, -out.Z), 0)
+	-- (heads-round.mjs:36 hatchPoint, :43 HATCH_HOMES: where the gun comes to rest, at hand height, facing the court.)
+	self.hatch = CFrame.new(Vector3.new(STONE.hatch.x, STONE.hatch.y, -STONE.hatch.z) * M) * CFrame.Angles(0, math.atan2(-out.X, -out.Z), 0)
+	-- 🪨 The stones of what the room does not run: rax's place, rax's grey for a stone that cannot be pressed, and
+	-- nothing to meet, touch or aim at. (The obby's is its own: server/Obby.luau.)
+	for _, stone in Places.stones do
+		if not stone.on then
+			local grey = lay(stone, "GreyStone", Color3.fromRGB(Places.inks.plain // 65536, Places.inks.plain // 256 % 256, Places.inks.plain % 256))
+			grey.CanQuery, grey.CanTouch, grey.CastShadow = false, false, false
+			grey:SetAttribute("Stone", stone.id)
+		end
+	end
 
 	arms.press = function(player) return self:press(player) end
 	arms.meet = function(part, round) return self:meet(part, round) end
@@ -151,7 +170,8 @@ function Scheme.new(shared, arms)
 	return self
 end
 
--- X at the stone with empty hands (rax/bank-stone.mjs: within 3.2 m, and looking its way). → whether the stone took the press
+-- X at the stone with empty hands (rax/bank-stone.mjs:19 atButton, :35 facesStone, by shared/Bank.luau: within
+-- 3.2 m, the feet within a metre of the marble, and looking its way). → whether the stone took the press
 function Scheme:press(player)
 	if self.obby:at(player) then
 		if self.id == "practice" then self:set("obby") end
@@ -160,10 +180,9 @@ function Scheme:press(player)
 	local body = player.Character
 	local root, human = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChildOfClass("Humanoid")
 	if not root or not human or human.Health <= 0 then return false end
-	local way = Vector3.new(STONE.x * M - root.Position.X, 0, STONE.z * M - root.Position.Z)
-	if way.Magnitude > STONE.reach * M then return false end
-	local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
-	if way.Magnitude > 1 and (look.Magnitude < 0.01 or look.Unit:Dot(way.Unit) < STONE.facing) then return false end
+	-- (The feet and the look in rax's metres and on rax's axes.)
+	local feet, look = (root.Position - Vector3.new(0, human.HipHeight + root.Size.Y / 2, 0)) * 0.3, root.CFrame.LookVector
+	if not Bank.at(STONE, feet.X, feet.Y, -feet.Z, look.X, -look.Z) then return false end
 	if self.id == "practice" then self:set("flying-heads") end
 	return true
 end

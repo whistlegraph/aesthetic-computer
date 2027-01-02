@@ -68,6 +68,8 @@ async function check(slug) {
   const problems = review(read(slug), Object.fromEntries(files.map(f => [relative(here, f), readFileSync(f, 'utf8')])));
   if (problems.length) throw new Error(problems.join('\n'));
   execFileSync('luau-compile', ['--null', ...files], { stdio: ['ignore', 'ignore', 'inherit'] });
+  // A title with a parity.mjs is held to rax's own places by it: it throws on what has moved.
+  const parity = existsSync(at(slug, 'parity.mjs')) ? (await import(pathToFileURL(at(slug, 'parity.mjs')))).parity() : undefined;
   const tests = execFileSync('luau', [at(slug, 'tests/logic.luau')], { encoding: 'utf8' }).trim();
   const ink = execFileSync('luau', [resolve(here, 'kit/tests/ink.luau')], { encoding: 'utf8' }).trim();
   execFileSync('luau', [resolve(here, 'kit/tests/keys.luau')]);
@@ -77,7 +79,7 @@ async function check(slug) {
   const joined = resolve(here, 'build/store-test.luau');
   writeFileSync(joined, before + readFileSync(resolve(here, 'kit/Store.luau'), 'utf8') + after);
   const saving = execFileSync('luau', [joined], { encoding: 'utf8' }).trim();
-  return { slug, listing: 'ok', compiled: files.length, tests, ink, saving };
+  return { slug, listing: 'ok', compiled: files.length, ...(parity && { parity }), tests, ink, saving };
 }
 
 async function build(slug) {

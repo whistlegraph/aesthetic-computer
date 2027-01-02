@@ -12,6 +12,9 @@
 --   ref       the distance of full loudness, in rax's metres (sfx.mjs:632: 2 unless it is said)
 --   lane      "output" (the default), "environment", "instrument" or "flat"
 --   life      seconds after which a sound played once is cut, if it has not ended by itself
+--   wait      seconds from now at which it begins, for a note heard in its place in time (shared/Notes.luau):
+--             rax books a sound on the audio clock (sfx.mjs:3078 obby `at`, obby-playback.mjs:161), and this
+--             books it on the mixer's (AudioPlayer:Play(atTime), SoundService:GetMixerTime()), not on a frame
 --   a handle  volume(v), speed(s), run(on), stop(), and what was last set: level, rate, playing
 --
 -- The lanes, as rax wires them (sfx.mjs:404 wake):
@@ -50,6 +53,12 @@ local DUCK, DUCK_IN, DUCK_HOLD, DUCK_OUT = 0.22, 0.008, 0.2, 0.32 -- (sfx.mjs:76
 local WET, WET_Q, WET_TOP, WET_DROP, WET_GAIN = 760, 0.55, 1500, 850, 0.7 -- (sfx.mjs:435, 1044)
 local FILTER_EASE, GAIN_EASE = 0.08, 0.06 -- (sfx.mjs:1044)
 local LANES = { "output", "environment", "instrument", "flat" }
+-- 🛍️ The Gib Shop is another room in rax (partitions.mjs:10-12: it shares no space with the bowl), so neither
+-- hears the other. Here it is one space, and the shop is deep under the sea (shared/Gib.luau). A sound from a
+-- place under UNDER is the shop's; the ear is the shop's while this player is a shopper (the `Shop` attribute,
+-- server/Midlife.luau); and an emitter is only heard by a listener of its own room's group.
+local UNDER = -100 -- studs: well under anything of the bowl, well over the shop
+local function roomOf(y) return if y < UNDER then "RaxShop" else "Rax" end
 
 local heard = require(game.ReplicatedStorage:WaitForChild("Rax"):WaitForChild("Baked")).sounds or {}
 local Audio = {}
@@ -104,6 +113,12 @@ local function seat()
 end
 seat()
 workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(seat)
+local me = game:GetService("Players").LocalPlayer
+local function hear()
+	local prefix = if me and me:GetAttribute("Shop") then "RaxShop" else "Rax"
+	for i, ear in listeners do ear.AudioInteractionGroup = prefix .. LANES[i] end
+end
+if me then me:GetAttributeChangedSignal("Shop"):Connect(hear) end
 
 -- rax's distance law as a curve of studs → loudness, one made for each set of numbers.
 local curves = {}
@@ -124,18 +139,50 @@ local function curve(ref, rolloff, far)
 	return made
 end
 
+-- 🧺 A player kept ready for each sound. rax makes every sound as it is wanted and has none to load; an
+-- AudioPlayer loads its sample when it is given it, so a sound first played was late by however long that
+-- took. Each sound's player is made when the room is joined, eight a frame, and the one that is taken to
+-- be played leaves another loading in its place. (Not known: that a sample one player holds is at once
+-- another's. If it is not, a note struck twice inside its own loading is late the second time, as before.)
+local spares = {}
+local function spare(name, id)
+	local player = Instance.new("AudioPlayer")
+	player.Name, player.AutoLoad, player.Asset = name, true, id
+	player.Parent = room
+	spares[name] = player
+	return player
+end
+local function ready(name, id)
+	local player = spares[name] or spare(name, id)
+	spares[name] = nil
+	task.defer(function()
+		if not spares[name] then spare(name, id) end
+	end)
+	return player
+end
+task.spawn(function()
+	local made, n = {}, 0
+	for name, id in heard do
+		if not spares[name] then table.insert(made, spare(name, id)) end
+		n += 1
+		if n % 8 == 0 then task.wait() end
+	end
+	pcall(function() game:GetService("ContentProvider"):PreloadAsync(made) end)
+end)
+
 local function start(name, opts, loop)
 	local id = heard[name]
 	if not id then return nil end
 	opts = opts or {}
 	local lane = if bus[opts.lane] then opts.lane else "output"
-	local player = Instance.new("AudioPlayer")
-	player.Asset, player.Looping = id, loop
+	local player = ready(name, id)
+	player.Looping = loop
 	player.Volume, player.PlaybackSpeed = math.clamp(opts.volume or 1, 0, 10), math.clamp(opts.speed or 1, 0, 20)
 	local whole, at = player, opts.at -- (`whole`: what is destroyed to be rid of all of it)
 	if at then
 		local emitter = Instance.new("AudioEmitter")
-		emitter.AudioInteractionGroup = "Rax" .. lane
+		local y = if typeof(at) == "Vector3" then at.Y elseif at:IsA("Attachment") then at.WorldPosition.Y elseif at:IsA("BasePart") then at.Position.Y else 0
+		emitter.AudioInteractionGroup = roomOf(y) .. lane
 		emitter:SetDistanceAttenuation(curve(opts.ref or REF, opts.rolloff or ROLLOFF, opts.far or FAR))
 		if typeof(at) == "Vector3" then
 			whole = Instance.new("Attachment")
@@ -165,7 +212,10 @@ local function start(name, opts, loop)
 		handle.playing = on
 		if on then
 			player.TimePosition = 0
-			player:Play()
+			-- (⏱️ `wait`: booked on the mixer's own clock, to the sample. Where that cannot be done it plays now.)
+			local wait = if handle.begun then nil else opts.wait
+			handle.begun = true
+			if not (wait and wait > 0 and pcall(function() player:Play(SoundService:GetMixerTime() + wait) end)) then player:Play() end
 		else
 			player:Stop()
 		end
@@ -177,7 +227,7 @@ local function start(name, opts, loop)
 	if not loop then
 		-- (It is gone when it has ended, or when its time is up, whichever is first.)
 		player.Ended:Connect(handle.stop)
-		task.delay(opts.life or 30, handle.stop)
+		task.delay((opts.wait or 0) + (opts.life or 30), handle.stop)
 	end
 	if opts.playing ~= false then handle.run(true) end
 	return handle

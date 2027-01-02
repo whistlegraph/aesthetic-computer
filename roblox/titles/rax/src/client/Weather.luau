@@ -172,10 +172,14 @@ return function(Shared)
 	end
 
 	-- What falls is kept round the eye.
+	local me = game:GetService("Players").LocalPlayer
 	Run.RenderStepped:Connect(function()
 		if not (raining or snowing) then return end
 		local camera = workspace.CurrentCamera
 		if not camera then return end
+		-- (Nothing falls in the Gib Shop or on the way to it: they are another room, and under a roof. rax/partitions.mjs:10;
+		-- view.mjs:14320. What falls is left over the bowl where the eye last was.)
+		if me:GetAttribute("Shop") or me:GetAttribute("Midlife") then return end
 		local eye = camera.CFrame.Position
 		if raining then rain.CFrame = rainTurn + eye + Vector3.yAxis * (RAIN.top - EYE) * METRE end
 		if snowing then

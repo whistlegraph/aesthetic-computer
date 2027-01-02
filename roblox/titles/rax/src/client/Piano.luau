@@ -22,7 +22,10 @@
 --              nearer bodies and straighter looks more, and whoever stands on it reads it along their own
 --              look (pool-view.mjs:207 noteFacing)
 --
--- Each screen sounds and lights the keys from the bodies it sees, so nothing is sent (client.mjs:11737).
+-- Each screen lights the keys from the bodies it sees, and sounds its own player's notes from them, at once
+-- (client.mjs:11737). Another's note, and its letting go, are heard from that player's own word of them, in
+-- their places in time (shared/Notes.luau): rax hears them from the body it draws, on a timeline that is even
+-- (client.mjs:11726, presentation.mjs:84). With no word passed they are heard from the body seen, as before.
 --
 -- Not here: the 128 sampled voices, so the pad's number changes no sound yet (it is kept and shown: client/
 -- MidiPad.luau); the glass's grain, bubbles and bevel, and the paint under it showing through and tinting
@@ -138,16 +141,16 @@ return function(shared)
 		note.let, note.from = os.clock(), note.s.level
 		table.insert(dying, note)
 	end
-	local function on(id, pad, strength)
+	local function on(id, pad, strength, wait) -- (`wait`: seconds from now it begins at, for another's)
 		off(id)
 		local velocity = math.round(60 + 60 * math.min(1, strength))
 		local peak = LOUD * T.gain * T.volume * velocity / 127 * T.peak
 		local key = pad.key
 		local s = Audio.loop("pianoTone", {
 			at = Vector3.new(key.x, W.y + Plan.top, -key.z) * METRE, volume = 0,
-			speed = 440 * 2 ^ ((key.midi - 69) / 12) / T.hz,
+			speed = 440 * 2 ^ ((key.midi - 69) / 12) / T.hz, wait = wait,
 		})
-		if s then notes[id] = { s = s, began = os.clock(), peak = peak } end
+		if s then notes[id] = { s = s, began = os.clock() + (wait or 0), peak = peak } end
 	end
 	local function envelopes(now)
 		for id, note in notes do
@@ -156,7 +159,7 @@ return function(shared)
 				off(id)
 			else
 				-- (Up, down to its rest, and held: each a straight line, as the tone's gain is ramped.)
-				local level = if t < T.attack then t / T.attack elseif t < T.attack + T.decay then 1 - (1 - T.sustain) * (t - T.attack) / T.decay else T.sustain
+				local level = if t < 0 then 0 elseif t < T.attack then t / T.attack elseif t < T.attack + T.decay then 1 - (1 - T.sustain) * (t - T.attack) / T.decay else T.sustain
 				note.s.volume(note.peak * level)
 			end
 		end
@@ -219,6 +222,16 @@ return function(shared)
 		return if math.sqrt(x * x + z * z) < 0.08 then nil else math.atan2(x, z)
 	end
 
+	local me, Notes = Players.LocalPlayer, require(script.Parent:WaitForChild("Notes"))
+	Notes.on("key", function(user, wait, k, hard)
+		local player, pad = Players:GetPlayerByUserId(user), byK[k]
+		if player and pad then on(player, pad, hard, wait) end
+	end, true)
+	-- (Handed over as a key is, a frame before its time, so a foot's letting go of one key never comes after its next.)
+	Notes.on("lift", function(user)
+		local player = Players:GetPlayerByUserId(user)
+		if player then off(player) end
+	end, true)
 	local standing, bodies = {}, {}
 	Run.Heartbeat:Connect(function(dt)
 		local now = os.clock()
@@ -236,7 +249,8 @@ return function(shared)
 		-- (pool-view.mjs:177 step, in its own order.)
 		for id, was in standing do
 			if not bodies[id] then
-				if was.pad then off(id) end
+				off(id)
+				if was.pad and id == me then Notes.send("lift") end
 				standing[id] = nil
 			end
 		end
@@ -247,10 +261,14 @@ return function(shared)
 		for id, p in bodies do
 			local pad, was = under(p), standing[id]
 			if was and pad ~= was.pad then
-				if was.pad then off(id) end
+				-- (Sounded here: this player's own, and anybody's while the room passes no word of them.)
+				local own, hard = id == me or not Notes.live(), if was.air then 1 else 0.55
+				if was.pad and own then off(id) end
+				if was.pad and id == me then Notes.send("lift") end
 				if pad then
 					pad.lit = now
-					on(id, pad, if was.air then 1 else 0.55)
+					if own then on(id, pad, hard) end
+					if id == me then Notes.send("key", pad.key.k, hard) end
 				end
 			end
 			if pad then pad.held += 1 end

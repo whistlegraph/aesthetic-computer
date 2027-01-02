@@ -18,9 +18,10 @@ function Tide.level(age) return Tide.DEEP * smooth((age - Tide.FLOOD) / (Tide.FU
 function Tide.drain(age) return smooth((age - Tide.DRAIN) / 5) * smooth((Tide.END - age) / 2) end
 Tide.INKS = { 0xff1493, 0x40e0d0, 0xff8c00, 0x8a2be2, 0x00ff7f, 0xff7f50, 0x1e90ff, 0xffd700, 0xba55d3, 0x7fff00, 0xdc143c, 0x00bfff }
 function Tide.ink(cycle) return Tide.INKS[cycle % 12 + 1] end
+-- (On this room's axes: rax's port is (cos a, sin a) on its own x and z, bowl-wash.mjs:41, and its z is this room's -Z.)
 function Tide.port(cycle)
 	local a = (cycle % 8) * 2 * math.pi * 3 / 8
-	return math.cos(a), math.sin(a)
+	return math.cos(a), -math.sin(a)
 end
 -- How much of the wave's dye is in the water at a place (pipeInk's k), 0 to 0.88.
 function Tide.dye(cycle, age, x, z)

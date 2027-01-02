@@ -16,6 +16,7 @@ local asked = setmetatable({}, { __mode = "k" })
 local event = Instance.new("RemoteEvent")
 event.Name, event.Parent = "PianoVoice", Shared
 event.OnServerEvent:Connect(function(player, voice)
+	if player:GetAttribute("Camera") then return end -- (🎥 the room's camera presses nothing: shared/Cameras.luau)
 	if typeof(voice) ~= "number" or voice ~= voice or voice % 1 ~= 0 or voice < 0 or voice > 127 then return end
 	local now = os.clock()
 	if now - (asked[player] or -math.huge) < GAP then return end

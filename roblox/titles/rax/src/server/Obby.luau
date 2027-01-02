@@ -17,15 +17,15 @@
 --   ObbyScores   "user:bits;…": the pads each climber has landed on
 -- and the remote "Obby" says each landing to every screen: "hit", whose, the pad, how firmly, how hard.
 --
--- Not here: a pad's spring and tilt (obby-spring.mjs), hanging from a pad's rim (obby-grip.mjs), the wings
--- that come out of the stone after a win (match.mjs:1640 popWings), and Sad Campfire, the other climb.
+-- Not here: a pad's spring and tilt (obby-spring.mjs), hanging from a pad's rim (obby-grip.mjs), and Sad
+-- Campfire, the other climb. (The wings that come out of the stone after a win are server/Wings.luau.)
 local Shared = game.ReplicatedStorage:WaitForChild("Rax")
 local Stones, Course, Rules = require(Shared.Stones), require(Shared.ObbyCourse), require(Shared.ObbyRun)
 local Obby = {}
 Obby.__index = Obby
 
 local M, HZ, COUNT = 1 / 0.3, Rules.HZ, Rules.COUNT
-local REACH, FACING, NEAR = 3.2, 0.34, 1 -- (bank-stone.mjs:21 atButton, :39 facesStone)
+local Bank = require(Shared.Bank) -- (the press, by rax's own numbers: places.mjs, shared/Places.luau)
 
 -- A body's feet, in rax's metres and rax's places, or nil.
 local function feet(player)
@@ -65,14 +65,8 @@ end
 function Obby:at(player)
 	local at, root = feet(player)
 	if not at then return false end
-	local b = Course.button
-	local dx, dz = b.x - at.X, b.z - at.Z
-	local far = math.sqrt(dx * dx + dz * dz)
-	if far >= REACH or math.abs(at.Y - Stones.height(math.min(math.sqrt(at.X * at.X + at.Z * at.Z), 14))) >= NEAR then return false end
-	if far < 0.6 then return true end
 	local look = root.CFrame.LookVector
-	local lx, lz = look.X, -look.Z
-	return dx * lx + dz * lz > FACING * far * math.sqrt(lx * lx + lz * lz)
+	return Bank.at(Course.button, at.X, at.Y, at.Z, look.X, -look.Z)
 end
 
 function Obby:start(now)

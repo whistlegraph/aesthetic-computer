@@ -256,6 +256,7 @@ function Pulse.start(shared)
 	event.OnServerEvent:Connect(function(player, raw)
 		pcall(function()
 			local now = os.clock()
+			if player:GetAttribute("Camera") then return end -- (🎥 the room's camera is no player's device: shared/Cameras.luau)
 			if last[player] and now - last[player] < Pulse.GAP then return end
 			last[player] = now
 			local sample = Pulse.check(raw)

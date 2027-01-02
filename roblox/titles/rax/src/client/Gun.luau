@@ -56,6 +56,7 @@ return function(shared)
 	-- 🖱️ The lens held closed by the wheel, the stick or two fingers (rax/client.mjs:1156 wheelZoom); the wheel's own
 	-- count; and, for the glass, each camera finger and the spread of two.
 	local wheelZoom, wheelLast, wheelSpeed, latched, eyeUntil = 0, -10, 0, false, 0
+	local padRun = false -- the wheel turns now coming are a pad's, not a wheel's
 	local fingers, spread, caught = {}, nil, false
 	local heart, heights, trailBody = 0, setmetatable({}, { __mode = "k" }), nil
 	local launch, peerAt = nil, 0 -- the pace the feet left the ground with; when the lens may next be heard
@@ -439,6 +440,7 @@ return function(shared)
 		if not human or not root or not spare or human.FloorMaterial ~= Enum.Material.Air then return end
 		if body:GetAttribute("Riding") then return end -- (on a board jump is the board's: client/Board.luau)
 		if human:GetState() == Enum.HumanoidStateType.Swimming then return end
+		if (body:GetAttribute("Wings") or 0) > 0 then return end -- (🦋 with whole wings on, jump in the air is a flap: rax/footwork.mjs:170, client/Wings.luau)
 		spare = false
 		local v = root.AssemblyLinearVelocity
 		root.AssemblyLinearVelocity = Vector3.new(v.X, Feel.LIFT, v.Z)
@@ -474,11 +476,24 @@ return function(shared)
 	Input.InputChanged:Connect(function(input)
 		if not owned or input.UserInputType ~= Enum.UserInputType.MouseWheel or input.Position.Z == 0 then return end
 		local now, turn = os.clock(), input.Position.Z
-		local clicks, push = math.sign(turn) * math.clamp(math.round(math.abs(turn)), 1, 4), math.clamp(turn * 100, -120, 120)
 		local rested = now - wheelLast > Feel.WHEEL_GAP
+		-- 🖐️ A pad under two fingers is not a wheel (rax/client.mjs:7684-7699 notePointerKind, :9410-9412). A wheel
+		-- turns in whole notches, and up is in. A pad sends a run of small parts of one, and rax leaves its
+		-- way alone: the fingers push the picture, so fingers up is in, which arrives here with the other
+		-- sign. It also moves the camera by as much as the fingers moved, with no notch and no latch.
+		-- A run keeps the kind it began with (rax's `continuing`), so a pad's one whole-number step is still a pad.
+		local fine = math.abs(turn - math.round(turn)) > 0.001
+		if rested then padRun = fine elseif fine then padRun = true end
+		local clicks, push
+		if padRun then
+			clicks = math.clamp(-turn, -4, 4)
+			push = math.clamp(-turn * 100, -120, 120)
+		else
+			clicks, push = math.sign(turn) * math.clamp(math.round(math.abs(turn)), 1, 4), math.clamp(turn * 100, -120, 120)
+		end
 		if rested then latched = false end
 		wheelSpeed = if rested then math.abs(push) else wheelSpeed * 0.6 + math.abs(push) * 0.4
-		local flick = wheelSpeed >= 24
+		local flick = not padRun and wheelSpeed >= 24
 		wheelLast = now
 		if latched and push < 0 then latched = false end
 		if latched then return end
@@ -699,6 +714,7 @@ return function(shared)
 		local reeling = yDown ~= nil and now - yDown >= 0.35
 		local share = if tilt > 0 then gait(tilt) elseif Input:IsKeyDown(Enum.KeyCode.LeftAlt) or Input:IsKeyDown(Enum.KeyCode.RightAlt) then Feel.DUCK_PACE / Feel.PACE else 1
 		local pace = (if Gait.look.duck and ground then Feel.DUCK_PACE else Feel.PACE) * share * (if tool then 1 - (1 - Feel.AIM_PACE) * raise else 1)
+		if player:GetAttribute("Shop") then pace *= 0.5 end -- (🛍️ the Gib Shop's aisle is walked at half the pace, 5 m/s and 2.5 ducked: rax/world.mjs:1191)
 		if ground then launch = if human.MoveDirection.Magnitude > 0.01 then pace else nil end
 		human.WalkSpeed = if reeling then 0 elseif ground then pace else launch or pace
 		if tilt > 0 and not reeling and not riding and not player:GetAttribute("Swimming") then

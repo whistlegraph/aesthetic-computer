@@ -5,7 +5,8 @@
 -- A hand lets go when it says so, when its body dies or leaves, takes a thing up, or is no longer near.
 local Players = game:GetService("Players")
 local Shared = game.ReplicatedStorage:WaitForChild("Rax")
-local RAIL_AT, ARM, POSTS, REACH = 16.15, 0.45, { 2.4, 3.4, 4.4, 28.1, 29.1 }, 1.3
+local Places = require(Shared:WaitForChild("Places")) -- (rax's own numbers: places.mjs, from bell-grip.mjs CHIME and BELL_GRIP)
+local RAIL_AT, ARM, POSTS, REACH = Places.walk.railAt, Places.bells.arm, Places.bells.posts, Places.bells.reach
 
 -- Where the pins are, in rax's metres (bell-grip.mjs mount).
 local pins = {}

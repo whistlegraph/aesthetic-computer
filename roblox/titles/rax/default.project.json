@@ -2,7 +2,7 @@
   "name": "raX",
   "tree": {
     "$className": "DataModel",
-    "Workspace": { "$properties": { "FallenPartsDestroyHeight": -120, "StreamingEnabled": false } },
+    "Workspace": { "$properties": { "FallenPartsDestroyHeight": -320, "StreamingEnabled": false } },
     "ReplicatedStorage": { "Rax": { "$path": "src/shared" } },
     "ServerScriptService": { "Rax": { "$path": "src/server" } },
     "StarterPlayer": { "$properties": { "EnableMouseLockOption": false }, "StarterPlayerScripts": { "RaxClient": { "$path": "src/client" } } },

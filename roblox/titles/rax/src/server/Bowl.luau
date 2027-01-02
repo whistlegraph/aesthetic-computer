@@ -21,10 +21,11 @@ local Shapes = require(game:GetService("ReplicatedStorage"):WaitForChild("Rax"):
 local SIDES, HALF = Shapes.bowl.sides, Shapes.bowl.half
 local COURT, LIP_HIGH = Shapes.bowl.court, Shapes.bowl.high
 local WALK_OUT, WALK_THICK = Shapes.walk.outer, Shapes.walk.thick
-local SEA = -1.4 -- the sea's face
+local Places = require(game:GetService("ReplicatedStorage").Rax:WaitForChild("Places")) -- (rax's own places: places.mjs)
+local SEA = Places.sea -- the sea's face (bowl-ship.mjs:13 SHIP_SEA)
 -- The court's mat: its middle, its height, its radius, what a landing and a standing jump get back, and where a full return starts.
 Bowl.SEA = SEA
-Bowl.MAT = { x = 0, z = 0, y = 0, half = Shapes.mat.half, back = 3, start = 7, edge = 0.15, span = 0.65 }
+Bowl.MAT = { x = Places.mat.x, z = -Places.mat.z, y = Places.mat.y, half = Shapes.mat.half, back = Places.mat.back, start = Places.mat.start, edge = Places.mat.edge, span = Places.mat.span } -- (trampoline.mjs:8 BOWL_TRAMPOLINE, :310)
 local marble, stone, hull = Color3.fromHex("ece8e0"), Color3.fromHex("cfc9bd"), Color3.fromHex("3b3f48")
 
 -- The bank's rings: { radius, height }, as skate-bowl.mjs makes its profile.

@@ -134,7 +134,7 @@ return function(shared)
 	-- The picture is made a quarter of its rows a frame, and sent when it is whole; the sheet is shaped then too.
 	local row, pass = 0, nil
 	local function draw(cycle, age, level, t)
-		if row == 0 then pass = { cycle = cycle, age = age, level = level, angle = cycle * STEP, flow = Tide.drain(age), t = t } end
+		if row == 0 then pass = { cycle = cycle, age = age, level = level, angle = math.pi - cycle * STEP, flow = Tide.drain(age), t = t } end
 		local q = pass
 		local ink = Tide.ink(q.cycle)
 		local ir, ig, ib = bit32.rshift(ink, 16), bit32.band(bit32.rshift(ink, 8), 255), bit32.band(ink, 255)

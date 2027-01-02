@@ -57,6 +57,8 @@ task.spawn(function() pcall(function() require(script:WaitForChild("Weather"))(S
 task.spawn(function() pcall(function() require(script:WaitForChild("Pulse")).start(Shared) end) end) -- (💓 this screen's frame rate, told to the room each half minute)
 task.spawn(function() pcall(function() require(script:WaitForChild("Ghosts")).start(Shared) end) end) -- (👻 rax's people on the web, as a ghost's head and a shadow each)
 task.spawn(function() pcall(function() require(script:WaitForChild("Auto")).start(Shared) end) end) -- (🤖 a body nobody is holding walks itself, when the desk says +auto)
+task.spawn(function() pcall(function() require(script:WaitForChild("Mirror"))(Shared) end) end) -- (🪞 what the bowl's glass shows: copies behind it, in a picture on its pane)
+task.spawn(function() pcall(function() require(script:WaitForChild("Wings"))(Shared) end) end) -- (🦋 the butterfly-wing bag: on a back, in the air, and out of the stone)
 require(script:WaitForChild("Kite")).start()
 require(script:WaitForChild("Gun"))(Shared)
 require(script:WaitForChild("Focus")).start(Shared) -- (🖥️ going in to a screen: the eye after Gun's, each frame)
@@ -74,6 +76,7 @@ do
 	end)
 end
 require(script:WaitForChild("Hud"))(Shared)
+task.spawn(function() require(script:WaitForChild("Drone")).start(Shared) end) -- (🎥 on the room's own camera account, and there alone: the stream's eye and its bare screen)
 require(script:WaitForChild("Card"))(Shared) -- (the held gun, drawn under the middle)
 require(Shared:WaitForChild("Type")).dollars() -- (the $ of every $code in the room turns its colours)
 require(script:WaitForChild("Debug"))(Shared)

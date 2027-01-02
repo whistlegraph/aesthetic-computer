@@ -10,18 +10,14 @@
 local Players = game:GetService("Players")
 local Shared = game.ReplicatedStorage:WaitForChild("Rax")
 local Tide, Stones = require(Shared.Tide), require(Shared.Stones)
-local OUTER, INNER, WALK_Y = 16.4, 14, 4.1 -- bowl-walk.mjs WALK
-local STEP = -math.pi * (3 - math.sqrt(5)) -- bowl-ship.mjs:36 bearingStep
+local Places, Bank = require(Shared.Places), require(Shared.Bank) -- (rax's own numbers, and its rule over them: places.mjs)
+local INNER, WALK_Y = Places.walk.inner, Places.walk.y -- bowl-walk.mjs WALK
 
-local Oil = { FROM = 4.7, TO = 10.7, NEAR = 0.85 }
+local Oil = { FROM = Places.oil.from, TO = Places.oil.to, NEAR = Places.oil.near }
 
-function Oil.burning(cycle) return cycle % 4 == 2 end
+Oil.burning = Bank.burning
 -- Is the oil on this place now? (metres)
-function Oil.contact(cycle, age, x, z)
-	if age < Oil.FROM or age > Oil.TO or not Oil.burning(cycle) or x * x + z * z > OUTER * OUTER then return false end
-	local angle = cycle * STEP
-	return math.abs(x * math.sin(angle) + z * math.cos(angle) - (OUTER - (age - 4.97) * 6.1)) < Oil.NEAR
-end
+Oil.contact = Bank.oil
 
 -- Once a frame while a burning lip is in the bowl (it crosses a place in 0.28 s), and nothing otherwise.
 function Oil.step()
@@ -33,7 +29,7 @@ function Oil.step()
 		local root, human = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChildOfClass("Humanoid")
 		if root and human and human.Health > 0 and not player:GetAttribute("Shop") then
 			local at = root.Position * 0.3
-			if Oil.contact(cycle, age, at.X, at.Z) then
+			if Oil.contact(cycle, age, at.X, -at.Z) then -- (rax's axes: its z is this room's -Z)
 				local r = math.sqrt(at.X * at.X + at.Z * at.Z)
 				local bed = if r < INNER then Stones.height(math.min(r, 13.6)) else WALK_Y
 				local feet = at.Y - (human.HipHeight + root.Size.Y / 2) * 0.3

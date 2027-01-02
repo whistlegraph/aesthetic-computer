@@ -3,6 +3,12 @@ local Players, RunService = game:GetService("Players"), game:GetService("RunServ
 local Shared = game.ReplicatedStorage:WaitForChild("Rax")
 local Wire, Build, Baked, Type = require(Shared.Wire), require(Shared.Build), require(Shared.Baked), require(Shared.Type)
 local Works = require(script.Works)
+-- 🎥 The room's own cameras are nobody's body (shared/Cameras.luau). Every account is told which it is as
+-- it comes in, by its number and here alone, before anything else of the room meets it (client/Drone.luau).
+local Cameras = require(Shared.Cameras)
+local function camera(player) player:SetAttribute("Camera", Cameras.is(player)) end
+Players.PlayerAdded:Connect(camera)
+for _, player in Players:GetPlayers() do camera(player) end
 
 local night, ink, white, lime = Color3.fromRGB(20, 14, 48), Color3.fromRGB(8, 6, 20), Color3.new(1, 1, 1), Color3.fromRGB(190, 255, 120)
 local function part(size, at, color)
@@ -148,6 +154,7 @@ end
 local Feel = require(Shared.Feel)
 workspace.Gravity = Feel.GRAVITY
 task.spawn(function() pcall(function() require(script.Weather)(Shared) end) end) -- 🌧️ rax's weather, read from the map once a minute (server/Weather.luau)
+task.spawn(function() pcall(function() require(script.Live)(Shared) end) end) -- 📡 where the stream is live and how many watch, read from the map every 15 s for the camera's sign (server/Live.luau)
 task.spawn(function() pcall(function() require(script.Pulse).start(Shared) end) end) -- 💓 the frame rate players get, by device: analytics and a line in the map (server/Pulse.luau)
 task.spawn(function() pcall(function() require(script.Ghosts).start(Shared) end) end) -- 👻 the room's bodies traded with rax on the web for its own, as slots and numbers (server/Ghosts.luau)
 task.spawn(function() local ok, word = pcall(function() return map:GetAsync("auto") end) if ok and word == "1" then Shared:SetAttribute("Auto", true) end end) -- 🤖 the desk's +auto, kept across servers
@@ -174,6 +181,8 @@ do
 	end)
 end
 require(script.Midlife).new(Shared, works.arms, scheme)
+pcall(function() require(script.Glass).build(Shared) end) -- 🪞 the bowl's glass, by the mat: a mirror on both faces, solid as a wall (server/Glass.luau)
+pcall(function() require(script.Wings).new(Shared, works.arms, scheme).note = things.note end) -- 🦋 the butterfly-wing bag: the obby's prize, who wears it and where the loose ones lie (server/Wings.luau)
 -- 🏅 The ranked runs: the cloth's clean bounces and the flips of one air, kept and placed (server/Scores.luau).
 do
 	local ok, scores = pcall(function() return require(script.Scores).new(Shared) end)
@@ -282,6 +291,7 @@ local devices = {}
 local function roster()
 	local names, count = {}, {}
 	for _, player in Players:GetPlayers() do
+		if Cameras.is(player) then continue end -- (🎥 a camera is not on the roster, nor a device in the count)
 		local device = devices[player]
 		table.insert(names, player.DisplayName .. if device then " · " .. device else "")
 		if device then count[device] = (count[device] or 0) + 1 end

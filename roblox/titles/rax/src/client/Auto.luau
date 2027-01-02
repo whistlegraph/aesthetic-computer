@@ -39,6 +39,7 @@ function Auto.start(shared)
 	-- After the controls have told the body its way for this frame, so this is the way it keeps.
 	Run:BindToRenderStep("RaxAuto", Enum.RenderPriority.Character.Value + 1, function()
 		local now = os.clock()
+		if player:GetAttribute("Camera") then return end -- (🎥 the room's camera has no body to walk: client/Drone.luau)
 		local on = shared:GetAttribute("Auto") == true and now - last >= (if ever then Auto.LEFT else Auto.IDLE)
 		player:SetAttribute("Auto", on or nil)
 		if not on then from = nil return end
