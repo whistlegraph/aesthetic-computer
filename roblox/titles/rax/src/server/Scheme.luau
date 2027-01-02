@@ -15,12 +15,15 @@
 --   soccer         rax's Raxball (match.mjs:1365 pressStone; bowl-soccer.mjs): the stone in the west bank throws
 --                  one ball out, and whoever kicks it back into the stone has a goal. It is in server/Raxball.luau,
 --                  and ends with a goal, or left alone for a minute. A game of the bowl too, as the obby is.
+--   rocket         rax's Rocket Fight (raxette.mjs:127 Duel; match.mjs:1357 pressStone): the stone in the southwest
+--                  bank lends a Rox, to one body to practise with or to two to fight with until one falls. It is
+--                  in server/Rox.luau; the room is in it for as long as a launcher is out (match.mjs:1329 bowlScheme).
 --
 -- What every screen reads is on workspace.Bowl: Scheme, SchemeAt (the server's clock at the press),
 -- Reels ("head,gnat,kite"), Left, Result ("won" or "lost", for 3 s). Lengths here are rax's metres.
 --
 -- 🪨 Every other stone rax has on the bank is laid too, where rax has it, grey and dead, as rax draws a stone
--- that cannot be pressed (stone-plug.mjs:82): the saber duel, Rocket Fight, Freaky Flower, Sad Campfire,
+-- that cannot be pressed (stone-plug.mjs:82): the saber duel, Freaky Flower, Sad Campfire,
 -- the Jungle door, the drawing stone and the three doors to the zombie fields. Nothing answers a press at one.
 --
 -- Not here: the jaw that works and the eyes that flicker, the rainbow trail and the arrival ring, a
@@ -37,7 +40,7 @@ local M, HZ, LEAD, HALF = 1 / 0.3, 60, Places.lead, 14
 local HEAD = { r = 0.42, speed = 3.2, fastest = 7, gap = 0.9, hp = 3, knock = 4, spring = 0.6 }
 local FACES = { "head", "gnat", "kite", "head", "bell", "anvil" }
 local STONE = Bank.stone("flying-heads") -- (rax's metres and rax's axes: its z is this room's -Z)
-Scheme.LIST = { practice = "Sampler", ["flying-heads"] = "Flying Heads", obby = "Obby", soccer = "Raxball" }
+Scheme.LIST = { practice = "Sampler", ["flying-heads"] = "Flying Heads", obby = "Obby", soccer = "Raxball", rocket = "Rocket Fight" }
 
 -- A kind's drawing: boxes and balls in metres, x right, y up, z ahead, as rax gives them.
 local function slab(x0, y0, z0, x1, y1, z1, color, py, turn)
@@ -121,6 +124,7 @@ function Scheme.new(shared, arms)
 	bowl:SetAttribute("Scheme", "practice")
 	self.obby = require(script.Parent.Obby).new(shared, bowl) -- (🦋 its stone, and its run when it is on)
 	self.raxball = require(script.Parent.Raxball).new(shared, bowl) -- (⚽ its stone, and its serve when one is on)
+	self.rox = require(script.Parent.Rox).new(shared, bowl, arms) -- (🚀 its stone, its launchers and its rockets)
 
 	-- A stone's plug in the bank, where rax has the stone (bank-stone.mjs:9 bankButton), lying on the bank's slope.
 	-- → the plug, its middle, the bank's normal there, and the way out from the bowl's middle
@@ -185,6 +189,12 @@ function Scheme:press(player)
 		if self.id == "practice" then self:set("soccer") end
 		return true
 	end
+	-- (🚀 The first launcher taken makes the room Rocket Fight's; the second is taken in it.)
+	if self.rox:at(player) then
+		if self.id == "practice" then self:set("rocket") end
+		if self.id == "rocket" then self.rox:take(player) end
+		return true
+	end
 	local body = player.Character
 	local root, human = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChildOfClass("Humanoid")
 	if not root or not human or human.Health <= 0 then return false end
@@ -210,6 +220,7 @@ function Scheme:clear()
 	self.heads, self.queue, self.owing, self.wave = {}, {}, 0, 0
 	self.obby:stop()
 	self.raxball:stop()
+	self.rox:stop()
 end
 
 -- The room goes into a scheme. What the last one left is put away first.
@@ -238,6 +249,11 @@ function Scheme:set(id, result)
 		bowl:SetAttribute("Result", nil)
 		bowl:SetAttribute("Reels", nil)
 		bowl:SetAttribute("SchemeAt", now)
+	elseif id == "rocket" then
+		self.rox.note = self.note
+		bowl:SetAttribute("Result", nil)
+		bowl:SetAttribute("Reels", nil)
+		bowl:SetAttribute("SchemeAt", now)
 	else
 		if result then
 			bowl:SetAttribute("Result", result)
@@ -248,6 +264,7 @@ function Scheme:set(id, result)
 		end
 	end
 	self.raxball:enable(id == "practice" or id == "soccer") -- (another game's court: its stone is plain)
+	self.rox:enable(id == "practice" or id == "rocket")
 	bowl:SetAttribute("Scheme", id)
 	if self.note then self.note(id .. " " .. (result or bowl:GetAttribute("Reels") or "")) end
 	return true
@@ -300,6 +317,12 @@ function Scheme:knock(h, now)
 end
 
 function Scheme:tick()
+	-- (🚀 Every tick: a result stands its 2.4 s after the room has gone back to the Sampler. raxette.mjs:247)
+	self.rox:tick()
+	if self.id == "rocket" then
+		if #Players:GetPlayers() == 0 or not self.rox:out() then self:set("practice") end
+		return
+	end
 	if self.id == "obby" then
 		if #Players:GetPlayers() == 0 or self.obby:tick() then self:set("practice") end
 		return

@@ -51,7 +51,7 @@ const world = source('world.mjs'), ship = source('bowl-ship.mjs'), tramp = sourc
 
 // 🪨 The stones that start a thing. `on`: the room runs it. The rest are laid where rax has them, grey and dead
 // (rax draws a stone that cannot be pressed the same way: stone-plug.mjs:82).
-const ON = new Set(['flying-heads', 'obby', 'soccer']); // (⚽ Raxball: server/Raxball.luau)
+const ON = new Set(['flying-heads', 'obby', 'soccer', 'rocket']); // (⚽ Raxball: server/Raxball.luau)
 const NAMED = {
   SERVE: ['soccer', 'Raxball', SERVE], OBBY_BUTTON: ['obby', 'Obby', OBBY_BUTTON], FIRE_BUTTON: ['fire', 'Sad Campfire', FIRE_BUTTON],
   FLOWER_BUTTON: ['flower', 'Freaky Flower', FLOWER_BUTTON], RACK: ['saber', 'Saber duel', RACK], HEADS_BUTTON: ['flying-heads', 'Flying Heads', HEADS_BUTTON],

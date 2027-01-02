@@ -15,6 +15,7 @@ import { FILES as weather } from './weather.mjs';
 import { FILES as light } from './light.mjs';
 import { FILES as gibshop } from './gibshop.mjs';
 import { FILES as raxball } from './raxball.mjs';
+import { FILES as rox } from './rox.mjs';
 import { FILES as calls } from './calls.mjs';
 import { CHIME, BELL_GRIP } from '../../../rax/bell-grip.mjs';
 import { WALK } from '../../../rax/bowl-walk.mjs';
@@ -32,7 +33,7 @@ export function parity() {
   const wrong = [];
   let held = 0;
   // Made: each generator's files, made again.
-  for (const [by, files] of Object.entries({ 'places.mjs': places, 'weather.mjs': weather, 'light.mjs': light, 'gibshop.mjs': gibshop, 'raxball.mjs': raxball, 'calls.mjs': calls }))
+  for (const [by, files] of Object.entries({ 'places.mjs': places, 'weather.mjs': weather, 'light.mjs': light, 'gibshop.mjs': gibshop, 'raxball.mjs': raxball, 'rox.mjs': rox, 'calls.mjs': calls }))
     for (const [file, make] of Object.entries(files)) {
       held++;
       if (luau(file) !== make()) wrong.push(`${file} is behind rax: node roblox/titles/rax/${by}`);

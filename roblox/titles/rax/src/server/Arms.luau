@@ -116,7 +116,8 @@ function Arms:hand(player, rounds)
 			held = tool()
 			held.Parent = backpack
 		end
-		if held.Parent ~= body then human:EquipTool(held) end
+		-- (🚀 Not into a hand that holds a launcher: it is in the hand when the launcher goes back. server/Rox.luau)
+		if held.Parent ~= body and not (self.fights and self.fights(player)) then human:EquipTool(held) end
 	end
 	if not self.handed[player] then
 		self.handed[player] = true
@@ -190,6 +191,8 @@ function Arms:use(player)
 	local root = body and body:FindFirstChild("HumanoidRootPart")
 	if not root then return end
 	if body:FindFirstChild(Arms.NAME) then return self:drop(player) end
+	-- 🚀 A launcher in the hand: one alone gives it back, a fighter keeps it (server/Rox.luau; rax/raxette.mjs:199).
+	if self.back and self.back(player) then return end
 	-- A can in the hand is dropped, and with empty hands a board is stepped off (server/Things.luau).
 	if self.held and self.held(player) then return end
 	-- With empty hands at a game's stone, X presses it (server/Scheme.luau).
@@ -209,7 +212,7 @@ function Arms:step()
 		for _, player in Players:GetPlayers() do
 			local body = player.Character
 			local root = body and body:FindFirstChild("HumanoidRootPart")
-			if root and not self.has[player] and not (self.busy and self.busy(player)) and now - (self.let[player] or -10) > 1.5 and (item.PrimaryPart.Position - root.Position).Magnitude < 5 then
+			if root and not self.has[player] and not (self.busy and self.busy(player)) and not (self.fights and self.fights(player)) and now - (self.let[player] or -10) > 1.5 and (item.PrimaryPart.Position - root.Position).Magnitude < 5 then
 				self:take(player, item)
 				break
 			end
@@ -417,6 +420,8 @@ function Arms:fly(dt)
 				-- flies on (match.mjs:2181). Any other body stops the round, as before.
 				local victim = Players:GetPlayerFromCharacter(model)
 				local verdict = if victim then Harm.meets({ alive = human.Health > 0, shop = victim:GetAttribute("Shop") ~= nil, camera = Cameras.is(victim) }) else "stop"
+				-- (🚀 A body in a Rocket Fight is no part of the rest of the room: a round flies on through it. rax/match.mjs:2181)
+				if victim and self.fights and self.fights(victim) then verdict = "through" end
 				if verdict == "through" then
 					r.past = r.past or {}
 					table.insert(r.past, model)

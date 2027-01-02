@@ -79,4 +79,5 @@ checks += require("./pad") -- (🎮 the pad's sticks held to rax's own answers, 
 checks += require("./pads") -- (🎮 which pad is in the hand, and a PlayStation pad's own marks: tests/pads.luau)
 checks += require("./livechat") -- (💬 the stream's comments for the camera: a line read, met once, checked together, and laid in rows: tests/livechat.luau)
 checks += require("./harm") -- (🔫 what a round does to a body, held to rax's rule: tests/harm.luau)
+checks += require("./rox") -- (🚀 Rocket Fight held to rax's own blasts, launcher, fights and board: tests/rox.luau)
 print(checks .. " checks")

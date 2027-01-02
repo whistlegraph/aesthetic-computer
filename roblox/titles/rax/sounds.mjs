@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { obbyScore } from '../../../rax/stone-glyphs.mjs';
 import { ObbySpeakers, coneLevels } from '../../../rax/obby-speakers.mjs';
 import { called } from './calls.mjs';
+import { rocketPulse } from '../../../rax/rocket-wave.mjs';
 // rax's sounds, rendered to samples for a Roblox title, which cannot make a
 // sound from nothing. Each is built as rax/sfx.mjs builds it in the browser:
 // `noise` is white noise through a low-pass that sweeps down, `voice` is one
@@ -27,6 +28,7 @@ import { called } from './calls.mjs';
 //   obbySing*, obbyVowel*, obbyHarm*   the obby's sung words, held vowels and harmony (obby-speakers.mjs): see `obbyVoice` below
 //   flap1 … flap4, flutter, flutterPush, obbyPrize   the butterfly-wing bag (sfx.mjs flap, flutter, obby 'prize'): see `wings` below
 //   raxball*  Raxball's stone and ball (sfx.mjs soccer): see `raxball` below
+//   rox*      Rocket Fight's launcher, burst, count and win (sfx.mjs rocketLaunch, rocketBlast; client.mjs): see `rox` below
 //   vox-*     the trick announcer's sung lines, Pruttivox (trick-calls.mjs, ball-calls.mjs): made by calls.mjs, and read here as it left them
 const RATE = 44100, MASTER = 1.8;
 const SCALE = [0, 2, 4, 7, 9];
@@ -57,6 +59,7 @@ const WAVES = {
   sine: p => Math.sin(2 * Math.PI * p),
   triangle: p => 1 - 4 * Math.abs(((p + 0.25) % 1) - 0.5),
   square: p => (p % 1 < 0.5 ? 1 : -1),
+  sawtooth: p => 2 * (p % 1) - 1,
 };
 // (`sweep`: the seconds the slide takes, the whole note unless said; the pitch then stays. `hold`: until
 // this many seconds in the note stands at its full level, and dies away from there. sfx.mjs voice.)
@@ -667,7 +670,7 @@ export function sounds() {
   voice(ringOpen, note(0), 0.08, { volume: 0.03 });
   voice(ringOpen, note(2), 0.12, { volume: 0.03, at: 0.05 });
   voice(ringBack, note(3), 0.08, { volume: 0.025, slide: 0.7 });
-  return { ...called(), ...wings(), jump, doubleJump, ...lands, crouchDown, crouchUp, ...feet, eyeClick, focusTone, ...locks, ringOpen, ringBack, ...water, drainBell, foghorn, waveBed, drainBed, killDing, frag, headshot, safetyClick, toss, blast, spray, canRattle, shot, ...ricochets, pickup, ...stones, ...bells, wheel, bearing, deck, ...(park ? { park } : {}), scuff, clack, pop, ...mats, ...heads, flatline, ringWarn, ...obby(), ...raxball(), ...obbySing(), ...scream(), ...piano() };
+  return { ...called(), ...wings(), jump, doubleJump, ...lands, crouchDown, crouchUp, ...feet, eyeClick, focusTone, ...locks, ringOpen, ringBack, ...water, drainBell, foghorn, waveBed, drainBed, killDing, frag, headshot, safetyClick, toss, blast, spray, canRattle, shot, ...ricochets, pickup, ...stones, ...bells, wheel, bearing, deck, ...(park ? { park } : {}), scuff, clack, pop, ...mats, ...heads, flatline, ringWarn, ...obby(), ...raxball(), ...rox(), ...obbySing(), ...scream(), ...piano() };
 }
 
 // ⚽ Raxball's sounds (rax/sfx.mjs:3106 soccer), each as rax makes it:
@@ -702,6 +705,49 @@ export function raxball() {
   voice(goal, 98, 0.12, { volume: 0.13, slide: 0.48 });
   const win = out.raxballWin = blank(0.72);
   [523.25, 659.25, 784, 1046.5].forEach((hz, i) => voice(win, hz, 0.4, { at: 0.04 + i * 0.085, volume: 0.052, type: 'sine' }));
+  return out;
+}
+
+// 🚀 Rocket Fight (rax/sfx.mjs:2521 rocketLaunch, :2626 rocketBlast, :2580 rocketResonance; client.mjs:5779 the count,
+// :5954 the win). None has an id until it is uploaded, and a screen is silent for one that has none.
+//   roxLaunch   the click and the motor at the tube: a falling thump, a crack, a hiss going up, a sawtooth climbing
+//   roxBlast    the burst: the shock as smash-sfx.mjs makes it (1.2 kg heard from 5 m, its master a tenth), the
+//               resonating shell under it (its middle voice: rax also plays two softer ones to either side, which
+//               move in the room), the crack, the falling sine, two rumbles, and four late returns
+//   roxCount    a beat of the count: 523 Hz · roxGo: its last, an octave up and longer
+//   roxWin      the winner's four rising notes
+export function rox() {
+  const out = {};
+  const launch = out.roxLaunch = blank(0.54);
+  voice(launch, 138, 0.28, { slide: 0.33, volume: 0.13, attack: 0.003 });
+  noise(launch, 0.095, { from: 6300, to: 710, volume: 0.12, seed: 307 });
+  noise(launch, 0.48, { from: 520, to: 3900, volume: 0.066, at: 0.035, seed: 311 });
+  voice(launch, 390, 0.41, { type: 'sawtooth', slide: 2.48, volume: 0.019, attack: 0.05, at: 0.03 });
+  const blast = out.roxBlast = blank(0.94);
+  {
+    const p = pulse(1.2, 5, RATE).samples;
+    for (let i = 0; i < Math.min(blast.length, p.length); i++) blast[i] += p[i] * 0.1 * MASTER;
+    // (rocketResonance: a shell that rings 0.84 s, its pitch falling from 223 Hz to 69 and bent by the pressure wave.)
+    const n = Math.min(blast.length, Math.ceil(0.84 * RATE));
+    let phase = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / RATE, wave = rocketPulse(t), tail = 1 - i / n;
+      phase += 2 * Math.PI * (69 + 154 * Math.exp(-7 * t)) * (1 + 0.24 * wave * tail) / RATE;
+      const ring = Math.sin(phase * 2 + 1.6 * wave) + 0.5 * Math.sin(phase * 3 + 0.6 * wave);
+      blast[i] += Math.min(1, t / 0.032) * tail * tail * (0.78 + 0.22 * wave) * (Math.sin(phase) + 0.54 * ring) * 0.071 * MASTER;
+    }
+  }
+  noise(blast, 0.12, { from: 8100, to: 620, volume: 0.13, seed: 313 });
+  voice(blast, 168, 0.54, { type: 'sine', slide: 0.24, sweep: 0.23, volume: 0.19, attack: 0.004, hold: 0.055 });
+  noise(blast, 0.86, { from: 1670, to: 80, volume: 0.145, at: 0.023, seed: 317 });
+  noise(blast, 0.75, { from: 670, to: 92, volume: 0.064, at: 0.16, seed: 331 });
+  for (let i = 0; i < 4; i++) noise(blast, 0.065, { from: 5900 - i * 640, to: 1900, volume: 0.024, at: 0.23 + 0.074 * i + 0.023 * (i % 2), seed: 337 + i });
+  const count = out.roxCount = blank(0.16);
+  voice(count, 523, 0.15, { type: 'sine', volume: 0.09 });
+  const go = out.roxGo = blank(0.44);
+  voice(go, 1046, 0.43, { type: 'sine', volume: 0.09 });
+  const win = out.roxWin = blank(0.63);
+  [659, 784, 988, 1318].forEach((hz, i) => voice(win, hz, 0.38, { at: i * 0.08, volume: 0.063 }));
   return out;
 }
 

@@ -165,7 +165,7 @@ return function(shared)
 	local function sound(name, loud, at, ref)
 		Audio.play(name, { at = at, volume = math.min(10, loud * LOUD), ref = ref or 2, life = 3 })
 	end
-	shared:WaitForChild("Raxball").OnClientEvent:Connect(function(cue, at, speed, winner)
+	shared:WaitForChild("RaxballCue").OnClientEvent:Connect(function(cue, at, speed, winner)
 		if typeof(at) ~= "Vector3" then return end
 		if cue == "kick" then
 			-- (sfx.mjs:3113: a dribble stays light, a hard shot rings across the bowl. Rendered at none, half and all of it.)

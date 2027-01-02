@@ -388,6 +388,7 @@ function Midlife.new(shared, arms, scheme)
 		local now = workspace:GetServerTimeNow()
 		local wait = if kind == "water" then 5.25 else 1
 		if scheme.id == "flying-heads" then wait = 5 + 2 * math.min(2, math.max(0, #Players:GetPlayers() - 1)) end
+		if body:GetAttribute("Rox") then wait = math.max(wait, 3) end -- (🚀 ended by a rocket: time to see the shop. rax/match.mjs:4353)
 		state[player] = { at = now, till = now + wait, kind = kind }
 		player:SetAttribute("MidlifeAt", now)
 		player:SetAttribute("MidlifeFor", if kind == "water" then 5.25 else wait)

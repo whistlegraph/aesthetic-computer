@@ -196,7 +196,7 @@ function Io.start(shared)
 		local alive = human ~= nil and human.Health > 0
 		local riding = alive and body:GetAttribute("Riding") == true
 		local tool = alive and body:FindFirstChildOfClass("Tool") or nil
-		local show = { duck = alive, ollie = riding, fire = alive and not riding and tool ~= nil and tool.Name == "SMG", drop = tool ~= nil, focus = alive and Io.glass.focus == true, back = alive and Io.glass.back == true }
+		local show = { duck = alive, ollie = riding, fire = alive and not riding and tool ~= nil and (tool.Name == "SMG" or tool.Name == "Rox"), drop = tool ~= nil, focus = alive and Io.glass.focus == true, back = alive and Io.glass.back == true }
 		local view = workspace.CurrentCamera.ViewportSize
 		local large = math.min(view.X, view.Y) >= 600
 		local side, gap, margin = if large then 80 else 68, if large then 12 else 9, if large then 20 else 10

@@ -15,7 +15,7 @@
 --   RaxballPlayers   "user,user…": who was in the court at the press · RaxballLast, who kicked it last (a UserId)
 --   RaxballWinner    whose goal it was (a UserId; none: the ball went home untouched)
 --   RaxballScores    "user:goals;…": kept from serve to serve, for as long as the room is up
--- the remote "Raxball" says each cue to every screen: "open", "pop", "kick", "net", "goal", where the ball is
+-- the remote "RaxballCue" says each cue to every screen: "open", "pop", "kick", "net", "goal", where the ball is
 -- (studs), how fast (rax's m/s), and the scorer; and the unreliable "RaxballAt" is the ball itself, every fourth
 -- tick (ball.mjs:62 FLIGHT_TICKS) and at every kick: phase, x, y, z, vx, vy, vz (rax's metres and axes), the
 -- seconds into the wave, and the room's clock. One lost is lost: the next is 67 ms behind it.
@@ -70,7 +70,7 @@ end
 
 function Raxball.new(shared, bowl)
 	local event, at = Instance.new("RemoteEvent"), Instance.new("UnreliableRemoteEvent")
-	event.Name, event.Parent = "Raxball", shared
+	event.Name, event.Parent = "RaxballCue", shared -- (not "Raxball": the rule's own module has that name in this folder, and a screen asking for one could be handed the other)
 	at.Name, at.Parent = "RaxballAt", shared
 	local self = setmetatable({ bowl = bowl, event = event, at = at, game = Rules.new(), on = false }, Raxball)
 	-- The stone's lid: the one thing of the game that is always here. It is the goal's whole stone (soccer-panels.mjs:145).

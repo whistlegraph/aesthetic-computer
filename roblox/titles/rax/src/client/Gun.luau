@@ -320,6 +320,13 @@ return function(shared)
 	-- fresh: the trigger was pulled for this, and is not held from the round before.
 	local function shoot(fresh)
 		local body, now = player.Character, os.clock()
+		-- 🚀 A Rox in the hand (client/Rox.luau): each fresh pull asks the room for one rocket, and a held trigger for
+		-- none (rax/raxette.mjs:205). A rox has no safety (match.mjs:1803).
+		local rox = body and body:FindFirstChild("Rox")
+		if rox then
+			if fresh then require(script.Parent:WaitForChild("Rox")).pull(rox, cast) end
+			return
+		end
 		local tool = body and body:FindFirstChild(Feel.GUN)
 		if not tool then return end
 		-- 🤾 An empty gun is thrown by a fresh pull, and not by a trigger still held (rax/match.mjs:1797). The room throws it.
@@ -371,7 +378,7 @@ return function(shared)
 	-- A touch screen fires with the tool's own tap.
 	local armed = setmetatable({}, { __mode = "k" })
 	local function arm(tool)
-		if armed[tool] or not tool:IsA("Tool") or tool.Name ~= Feel.GUN then return end
+		if armed[tool] or not tool:IsA("Tool") or (tool.Name ~= Feel.GUN and tool.Name ~= "Rox") then return end
 		armed[tool] = true
 		tool.Activated:Connect(function()
 			if Input.PreferredInput.Name == "Touch" then
@@ -606,7 +613,7 @@ return function(shared)
 		local human = body and body:FindFirstChildOfClass("Humanoid")
 		local root, head = body and body:FindFirstChild("HumanoidRootPart"), body and body:FindFirstChild("Head")
 		local tool = body and body:FindFirstChild(Feel.GUN)
-		gui.Enabled = tool ~= nil
+		gui.Enabled = tool ~= nil or (body ~= nil and body:FindFirstChild("Rox") ~= nil) -- (🚀 a Rox is aimed by the same mark)
 		local own = human ~= nil and root ~= nil and head ~= nil and human.Health > 0
 		if own ~= owned then
 			owned = own

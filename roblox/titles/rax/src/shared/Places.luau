@@ -36,7 +36,7 @@ return {
 		{ id = "flower", name = "Freaky Flower", on = false, door = false, u = 0, v = -13.16, spacing = 1.72, x = 0, y = 1.4357, z = -12.64236, radius = 0.71662, hatch = { x = 0, y = 1.2657, z = -11.56236 } },
 		{ id = "saber", name = "Saber duel", on = false, door = false, u = 12.15825, v = -5.03611, spacing = 1.72, x = 11.68002, y = 1.4357, z = -4.83802, radius = 0.64298, hatch = { x = 10.68223, y = 1.2657, z = -4.42473 } },
 		{ id = "flying-heads", name = "Flying Heads", on = true, door = false, u = 9.30553, v = 9.30553, spacing = 1.72, x = 8.9395, y = 1.4357, z = 8.9395, radius = 0.61927, hatch = { x = 8.17583, y = 1.2657, z = 8.17583 } },
-		{ id = "rocket", name = "Rocket Fight", on = false, door = false, u = -11.60608, v = -6.20358, spacing = 1.72, x = -11.14957, y = 1.4357, z = -5.95957, radius = 0.68712, hatch = { x = -10.19709, y = 1.2657, z = -5.45046 } },
+		{ id = "rocket", name = "Rocket Fight", on = true, door = false, u = -11.60608, v = -6.20358, spacing = 1.72, x = -11.14957, y = 1.4357, z = -5.95957, radius = 0.68712, hatch = { x = -10.19709, y = 1.2657, z = -5.45046 } },
 		{ id = "jungle", name = "Jungle door", on = false, door = true, u = -11.39689, v = 6.58, spacing = 1.72, x = -10.94861, y = 1.4357, z = 6.32118, radius = 0.67611 },
 		{ id = "drawing", name = "Drawing stone", on = false, door = false, u = 5.65294, v = 11.88402, spacing = 1.72, x = 5.43059, y = 1.4357, z = 11.41657, radius = 0.66003 },
 	},
